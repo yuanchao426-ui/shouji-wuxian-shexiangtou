@@ -108,12 +108,27 @@ class MainActivity : AppCompatActivity() {
             }
         )
 
-        cameraStreamer = CameraStreamer(this, previewView) { data, isKey, isPortrait, ts ->
-            var flags = 0
-            if (isKey) flags = flags or Protocol.FLAG_KEYFRAME
-            if (isPortrait) flags = flags or Protocol.FLAG_PORTRAIT
-            networkClient.sendPacket(Protocol.TYPE_VIDEO, flags, ts, data)
-        }
+        cameraStreamer = CameraStreamer(
+            context = this,
+            previewView = previewView,
+            onEncodedFrame = { data, isKey, isPortrait, ts ->
+                var flags = 0
+                if (isKey) flags = flags or Protocol.FLAG_KEYFRAME
+                if (isPortrait) flags = flags or Protocol.FLAG_PORTRAIT
+                networkClient.sendPacket(Protocol.TYPE_VIDEO, flags, ts, data)
+            },
+            onStateMessage = { message, isError ->
+                runOnUiThread {
+                    if (isError) {
+                        tvInfo.text = "⚠ $message"
+                        tvInfo.setTextColor(0xFFF87171.toInt())
+                    } else if (!networkClient.isConnected()) {
+                        tvInfo.text = message
+                        tvInfo.setTextColor(0xFFCBD5E1.toInt())
+                    }
+                }
+            }
+        )
 
         audioStreamer = AudioStreamer { data, length, ts ->
             if (audioEnabled) {
@@ -154,6 +169,7 @@ class MainActivity : AppCompatActivity() {
 
         btnMirror.setOnClickListener {
             cameraStreamer.mirrorHorizontal = !cameraStreamer.mirrorHorizontal
+            cameraStreamer.updatePreviewTransform()
             updateInfoUi()
             sendDeviceInfo()
         }
@@ -177,9 +193,13 @@ class MainActivity : AppCompatActivity() {
 
         previewView.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
             override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) {
-                if (pipelineStarted) cameraStreamer.restart()
+                if (pipelineStarted) {
+                    cameraStreamer.start()
+                }
             }
-            override fun onSurfaceTextureSizeChanged(surface: SurfaceTexture, width: Int, height: Int) {}
+            override fun onSurfaceTextureSizeChanged(surface: SurfaceTexture, width: Int, height: Int) {
+                cameraStreamer.updatePreviewTransform()
+            }
             override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean = true
             override fun onSurfaceTextureUpdated(surface: SurfaceTexture) {}
         }
@@ -219,6 +239,7 @@ class MainActivity : AppCompatActivity() {
             put("model", "${Build.MANUFACTURER} ${Build.MODEL}")
             put("frontCamera", cameraStreamer.useFrontCamera)
             put("portrait", cameraStreamer.isPortraitMode)
+            put("sensorOrientation", cameraStreamer.sensorOrientation)
             put("rotation", cameraStreamer.rotationDegrees)
             put("mirror", cameraStreamer.mirrorHorizontal)
             put("audio", audioEnabled)
@@ -275,7 +296,9 @@ class MainActivity : AppCompatActivity() {
             startService(svcIntent)
         }
 
-        cameraStreamer.start()
+        if (previewView.isAvailable) {
+            cameraStreamer.start()
+        }
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
             audioStreamer.start()
         }
