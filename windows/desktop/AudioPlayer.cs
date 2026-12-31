@@ -37,13 +37,13 @@ public sealed class AudioPlayer : IDisposable
             {
                 _provider = new BufferedWaveProvider(_format)
                 {
-                    BufferDuration = TimeSpan.FromMilliseconds(250),
+                    BufferDuration = TimeSpan.FromMilliseconds(150),
                     DiscardOnBufferOverflow = true
                 };
                 _waveOut = new WaveOutEvent
                 {
                     DeviceNumber = deviceNumber,
-                    DesiredLatency = 60
+                    DesiredLatency = 40
                 };
                 _waveOut.Init(_provider);
                 _waveOut.Play();
