@@ -44,6 +44,8 @@ target_link_libraries(WiCamDecoder PRIVATE
     mfplat
     mfuuid
     wmcodecdspuuid
+    strmiids
+    uuid
     ole32
 )
 
