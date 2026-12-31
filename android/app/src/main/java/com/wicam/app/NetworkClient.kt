@@ -21,7 +21,8 @@ class NetworkClient(
 ) {
     companion object {
         private const val TAG = "WiCamNet"
-        private const val MAX_QUEUE_SIZE = 120
+        // Keep send queue small so latency never snowballs on Wi-Fi hiccups
+        private const val MAX_QUEUE_SIZE = 12
     }
 
     private val running = AtomicBoolean(false)
