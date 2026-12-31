@@ -22,10 +22,10 @@ static inline uint8_t ClampU8(int v) {
     return (uint8_t)(v < 0 ? 0 : (v > 255 ? 255 : v));
 }
 
-static void Nv12ToBgra(const uint8_t* nv12, int width, int height, uint8_t* bgra) {
+static void Nv12ToBgra(const uint8_t* nv12, int width, int srcHeight, int outHeight, uint8_t* bgra) {
     const uint8_t* yPlane = nv12;
-    const uint8_t* uvPlane = nv12 + width * height;
-    for (int y = 0; y < height; ++y) {
+    const uint8_t* uvPlane = nv12 + width * srcHeight;
+    for (int y = 0; y < outHeight; ++y) {
         const uint8_t* yRow = yPlane + y * width;
         const uint8_t* uvRow = uvPlane + (y / 2) * width;
         uint8_t* dstRow = bgra + y * width * 4;
@@ -222,11 +222,13 @@ __declspec(dllexport) int __cdecl WiCamDecoder_Decode(
                 if (SUCCEEDED(resBuf->Lock(&nv12Ptr, nullptr, &curLen)) && nv12Ptr) {
                     int w = (int)ctx->width;
                     int h = (int)ctx->height;
-                    int needBgra = w * h * 4;
+                    // H.264 decoders often align 1080p height up to 1088; keep NV12 UV offset at w*h and output 1080 rows
+                    int outH = (h == 1088) ? 1080 : h;
+                    int needBgra = w * outH * 4;
                     if (w > 0 && h > 0 && needBgra <= outBgraCapacity && (int)curLen >= w * h * 3 / 2) {
-                        Nv12ToBgra(nv12Ptr, w, h, outBgra);
+                        Nv12ToBgra(nv12Ptr, w, h, outH, outBgra);
                         *outWidth = w;
-                        *outHeight = h;
+                        *outHeight = outH;
                         gotFrame = 1;
                     }
                     resBuf->Unlock();
