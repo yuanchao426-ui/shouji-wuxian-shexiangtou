@@ -23,10 +23,10 @@ jobs:
           cmake -S windows/virtualcam -B build-native -A x64
           cmake --build build-native --config Release
 
-      - name: Publish WPF Desktop App (self-contained win-x64)
+      - name: Publish WPF Desktop App (self-contained win-x64 single-file)
         shell: pwsh
         run: |
-          dotnet publish windows/desktop/WiCam.Desktop.csproj -c Release -r win-x64 --self-contained true -o dist/WiCam-Windows-x64
+          dotnet publish windows/desktop/WiCam.Desktop.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o dist/WiCam-Windows-x64
 
       - name: Assemble Release Folder
         shell: pwsh
