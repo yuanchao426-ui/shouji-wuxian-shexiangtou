@@ -1,0 +1,10 @@
+<resources>
+    <style name="Theme.WiCam" parent="Theme.MaterialComponents.DayNight.NoActionBar">
+        <item name="colorPrimary">#16A34A</item>
+        <item name="colorPrimaryVariant">#15803D</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="android:windowBackground">#0F1115</item>
+        <item name="android:statusBarColor">#0F1115</item>
+        <item name="android:navigationBarColor">#0F1115</item>
+    </style>
+</resources>

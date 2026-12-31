@@ -1,0 +1,14 @@
+# Build outputs
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+windows/desktop/bin/
+windows/desktop/obj/
+build-native/
+dist/
+*.zip
+*.user
+*.suo
+.vs/
+.idea/

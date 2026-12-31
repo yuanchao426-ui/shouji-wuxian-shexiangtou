@@ -1,0 +1,89 @@
+<Window x:Class="WiCam.Desktop.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="WiCam 手机无线摄像头"
+        Height="740" Width="960"
+        MinHeight="620" MinWidth="820"
+        Background="#0F1115"
+        WindowStartupLocation="CenterScreen">
+    <Grid Margin="16">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="300" />
+        </Grid.ColumnDefinitions>
+
+        <!-- Left: Live Preview -->
+        <Border Grid.Column="0" Background="#171A21" CornerRadius="10" Margin="0,0,14,0" ClipToBounds="True">
+            <Grid>
+                <Image x:Name="PreviewImage" Stretch="Uniform" />
+                <TextBlock x:Name="TvWaiting"
+                           Text="等待手机 WiCam 连接...&#x0a;请确保手机和电脑在同一个 Wi-Fi 下"
+                           Foreground="#94A3B8"
+                           FontSize="16"
+                           TextAlignment="Center"
+                           HorizontalAlignment="Center"
+                           VerticalAlignment="Center" />
+                <Border VerticalAlignment="Bottom" Background="#AA0F1115" Padding="10,6">
+                    <TextBlock x:Name="TvStats" Text="FPS: 0 · 分辨率: -- · 端口: 19528" Foreground="#CBD5E1" FontSize="12" />
+                </Border>
+            </Grid>
+        </Border>
+
+        <!-- Right: Controls & Settings -->
+        <StackPanel Grid.Column="1">
+            <TextBlock Text="WiCam 手机无线摄像头" Foreground="White" FontSize="19" FontWeight="Bold" />
+            <TextBlock x:Name="TvStatus" Text="● 等待连接..." Foreground="#FACC15" FontSize="13" Margin="0,6,0,2" />
+            <TextBlock x:Name="TvLocalIps" Text="本机局域网 IP：获取中..." Foreground="#94A3B8" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,14" />
+
+            <!-- Remote Camera Controls -->
+            <Border Background="#171A21" CornerRadius="8" Padding="12" Margin="0,0,0,12">
+                <StackPanel>
+                    <TextBlock Text="画面控制" Foreground="#E2E8F0" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,8" />
+                    <Button x:Name="BtnSwitchCam" Content="切换前 / 后摄像头" Height="34" Margin="0,0,0,6" />
+                    <Button x:Name="BtnToggleOrient" Content="切换竖屏 9:16 / 横屏 16:9" Height="34" Margin="0,0,0,6" />
+                    <Grid Margin="0,0,0,6">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="8" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Button x:Name="BtnRotate" Grid.Column="0" Content="旋转 0°" Height="34" />
+                        <Button x:Name="BtnMirror" Grid.Column="2" Content="镜像：关" Height="34" />
+                    </Grid>
+                    <TextBlock Text="提示：微信视频号直播伴侣请选择摄像头「WiCam Camera」。"
+                               Foreground="#94A3B8" FontSize="11" TextWrapping="Wrap" Margin="0,4,0,0" />
+                </StackPanel>
+            </Border>
+
+            <!-- Virtual Camera Registration -->
+            <Border Background="#171A21" CornerRadius="8" Padding="12" Margin="0,0,0,12">
+                <StackPanel>
+                    <TextBlock Text="虚拟摄像头（DirectShow）" Foreground="#E2E8F0" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,6" />
+                    <TextBlock x:Name="TvVcamStatus" Text="状态：检测中..." Foreground="#CBD5E1" FontSize="12" Margin="0,0,0,8" TextWrapping="Wrap" />
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="8" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Button x:Name="BtnInstallVcam" Grid.Column="0" Content="一键注册" Height="34" />
+                        <Button x:Name="BtnUninstallVcam" Grid.Column="2" Content="卸载" Height="34" />
+                    </Grid>
+                </StackPanel>
+            </Border>
+
+            <!-- Audio / Virtual Mic -->
+            <Border Background="#171A21" CornerRadius="8" Padding="12">
+                <StackPanel>
+                    <TextBlock Text="手机麦克风（虚拟麦克风）" Foreground="#E2E8F0" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,6" />
+                    <ComboBox x:Name="CmbAudioOut" Height="28" Margin="0,0,0,6" />
+                    <CheckBox x:Name="ChkMuteAudio" Content="静音电脑端音频输出" Foreground="#CBD5E1" Margin="0,0,0,6" />
+                    <TextBlock x:Name="TvAudioHint"
+                               Text="推荐安装免费 VB-Cable：此处选「CABLE Input」，直播伴侣麦克风选「CABLE Output」。"
+                               Foreground="#94A3B8" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,6" />
+                    <Button x:Name="BtnOpenVbCable" Content="打开 VB-Cable 官网下载" Height="30" />
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </Grid>
+</Window>

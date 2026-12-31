@@ -1,0 +1,45 @@
+name: Build Windows App & Virtual Camera
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Configure & Build Native DLLs (WiCamCam + WiCamDecoder)
+        shell: pwsh
+        run: |
+          cmake -S windows/virtualcam -B build-native -A x64
+          cmake --build build-native --config Release
+
+      - name: Publish WPF Desktop App (self-contained win-x64)
+        shell: pwsh
+        run: |
+          dotnet publish windows/desktop/WiCam.Desktop.csproj -c Release -r win-x64 --self-contained true -o dist/WiCam-Windows-x64
+
+      - name: Assemble Release Folder
+        shell: pwsh
+        run: |
+          Copy-Item build-native/Release/WiCamCam.dll dist/WiCam-Windows-x64/
+          Copy-Item build-native/Release/WiCamDecoder.dll dist/WiCam-Windows-x64/
+          Copy-Item windows/virtualcam/install_cam.bat dist/WiCam-Windows-x64/
+          Copy-Item windows/virtualcam/uninstall_cam.bat dist/WiCam-Windows-x64/
+          Compress-Archive -Path dist/WiCam-Windows-x64/* -DestinationPath WiCam-Windows-x64.zip -Force
+
+      - name: Upload Windows Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: WiCam-Windows-x64
+          path: WiCam-Windows-x64.zip
+          retention-days: 30
