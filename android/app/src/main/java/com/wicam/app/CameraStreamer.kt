@@ -29,7 +29,7 @@ class CameraStreamer(
         private const val TAG = "WiCamCamera"
         private const val MIME_AVC = MediaFormat.MIMETYPE_VIDEO_AVC
         private const val FPS = 30
-        private const val BITRATE = 6_000_000 // 6 Mbps for 1080P@30
+        private const val BITRATE = 4_000_000 // 4 Mbps: crisp 1080P@30 with lower Wi-Fi jitter
         private const val I_FRAME_INTERVAL = 1
     }
 
@@ -206,8 +206,18 @@ class CameraStreamer(
             setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, I_FRAME_INTERVAL)
             setInteger(
                 MediaFormat.KEY_BITRATE_MODE,
-                MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR
+                MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR
             )
+            // Disable B-frames & request lowest encoder latency
+            setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline)
+            setInteger(MediaFormat.KEY_LEVEL, MediaCodecInfo.CodecProfileLevel.AVCLevel41)
+            setInteger(MediaFormat.KEY_PRIORITY, 0) // real-time
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0)
+            }
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                setInteger(MediaFormat.KEY_LATENCY, 0)
+            }
         }
 
         val codec = MediaCodec.createEncoderByType(MIME_AVC)
