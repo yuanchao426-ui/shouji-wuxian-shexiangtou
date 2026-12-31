@@ -1,12 +1,13 @@
 #pragma once
 #include <cstdint>
 
-static constexpr wchar_t WICAM_SHMEM_NAME[] = L"Local\\WiCam_Video_SharedMem_v1";
+static constexpr wchar_t WICAM_SHMEM_NAME[] = L"Local\\WiCam_Video_SharedMem_v2";
 static constexpr uint32_t WICAM_SHMEM_MAGIC = 0x5749434D; // "WICM"
-static constexpr uint32_t WICAM_SHMEM_VERSION = 1;
-static constexpr uint32_t WICAM_MAX_WIDTH = 1920;
-static constexpr uint32_t WICAM_MAX_HEIGHT = 1920;
-static constexpr uint32_t WICAM_MAX_FRAME_BYTES = 1920 * 1080 * 4; // Max pixels = 1920*1080 BGRA
+static constexpr uint32_t WICAM_SHMEM_VERSION = 2;
+static constexpr uint32_t WICAM_MAX_WIDTH = 2048;
+static constexpr uint32_t WICAM_MAX_HEIGHT = 2048;
+// Generous cap so 1080p/1088p aligned or rotated frames are never silently dropped
+static constexpr uint32_t WICAM_MAX_FRAME_BYTES = WICAM_MAX_WIDTH * WICAM_MAX_HEIGHT * 4;
 
 #pragma pack(push, 1)
 struct WiCamSharedHeader {
