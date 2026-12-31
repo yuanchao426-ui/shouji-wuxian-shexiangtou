@@ -2,11 +2,14 @@ package com.wicam.app
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.Matrix
+import android.graphics.RectF
 import android.graphics.SurfaceTexture
 import android.hardware.camera2.*
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaFormat
+import android.media.MediaRecorder
 import android.os.Handler
 import android.os.HandlerThread
 import android.util.Log
@@ -19,20 +22,27 @@ import java.util.concurrent.atomic.AtomicBoolean
 class CameraStreamer(
     private val context: Context,
     private val previewView: TextureView,
-    private val onEncodedFrame: (data: ByteArray, isKeyFrame: Boolean, isPortrait: Boolean, timestampUs: Long) -> Unit
+    private val onEncodedFrame: (data: ByteArray, isKeyFrame: Boolean, isPortrait: Boolean, timestampUs: Long) -> Unit,
+    private val onStateMessage: (message: String, isError: Boolean) -> Unit
 ) {
     companion object {
         private const val TAG = "WiCamCamera"
         private const val MIME_AVC = MediaFormat.MIMETYPE_VIDEO_AVC
         private const val FPS = 30
-        private const val BITRATE = 6_000_000 // 6 Mbps for crisp 1080P@30
+        private const val BITRATE = 6_000_000 // 6 Mbps for 1080P@30
         private const val I_FRAME_INTERVAL = 1
     }
 
     @Volatile var useFrontCamera: Boolean = false
-    @Volatile var isPortraitMode: Boolean = true // Default 9:16 (1080x1920)
+    @Volatile var isPortraitMode: Boolean = true // Default 9:16
     @Volatile var rotationDegrees: Int = 0
     @Volatile var mirrorHorizontal: Boolean = false
+    @Volatile var sensorOrientation: Int = 90
+        private set
+    @Volatile var streamWidth: Int = 1920
+        private set
+    @Volatile var streamHeight: Int = 1080
+        private set
 
     private val running = AtomicBoolean(false)
     private var bgThread: HandlerThread? = null
@@ -45,9 +55,6 @@ class CameraStreamer(
     private var encoderSurface: Surface? = null
     private var previewSurface: Surface? = null
     private var csdConfig: ByteArray? = null
-
-    private fun encWidth(): Int = if (isPortraitMode) 1080 else 1920
-    private fun encHeight(): Int = if (isPortraitMode) 1920 else 1080
 
     fun start() {
         if (running.getAndSet(true)) return
@@ -71,51 +78,119 @@ class CameraStreamer(
         bgHandler = null
     }
 
+    fun updatePreviewTransform() {
+        previewView.post {
+            val viewW = previewView.width.toFloat()
+            val viewH = previewView.height.toFloat()
+            if (viewW <= 0f || viewH <= 0f) return@post
+
+            val bufW = streamWidth.toFloat()
+            val bufH = streamHeight.toFloat()
+            val matrix = Matrix()
+            val centerX = viewW / 2f
+            val centerY = viewH / 2f
+
+            // Rotate the landscape sensor buffer to upright portrait display on the phone
+            val previewRot = sensorOrientation.toFloat()
+            val swapped = (sensorOrientation == 90 || sensorOrientation == 270)
+            val contentW = if (swapped) bufH else bufW
+            val contentH = if (swapped) bufW else bufH
+
+            // Center-crop scale so preview fills screen cleanly without stretching
+            val scale = maxOf(viewW / contentW, viewH / contentH)
+            val srcRect = RectF(0f, 0f, bufW, bufH)
+            val dstRect = RectF(
+                centerX - bufW / 2f,
+                centerY - bufH / 2f,
+                centerX + bufW / 2f,
+                centerY + bufH / 2f
+            )
+            matrix.setRectToRect(srcRect, dstRect, Matrix.ScaleToFit.FILL)
+
+            // Adjust scale after rotation for TextureView default mapping
+            val sx = (contentW * scale) / viewW
+            val sy = (contentH * scale) / viewH
+            matrix.reset()
+            matrix.postRotate(previewRot, centerX, centerY)
+            if (useFrontCamera != mirrorHorizontal) {
+                matrix.postScale(-1f, 1f, centerX, centerY)
+            }
+            if (swapped) {
+                matrix.postScale(sy, sx, centerX, centerY)
+            } else {
+                matrix.postScale(sx, sy, centerX, centerY)
+            }
+            previewView.setTransform(matrix)
+        }
+    }
+
     @SuppressLint("MissingPermission")
     private fun openPipeline() {
         try {
-            val w = encWidth()
-            val h = encHeight()
-            setupEncoder(w, h)
-
             val manager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
             val cameraId = selectCameraId(manager) ?: run {
-                Log.e(TAG, "No suitable camera found")
+                onStateMessage("未找到可用摄像头", true)
                 return
             }
 
-            // Pick a matching 16:9 camera stream size (sensors are natively landscape 1920x1080)
             val chars = manager.getCameraCharacteristics(cameraId)
+            sensorOrientation = chars.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 90
             val map = chars.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
-            val targetSize = pickBestSize(
-                map?.getOutputSizes(SurfaceTexture::class.java),
-                1920, 1080
-            )
 
-            if (previewView.isAvailable) {
-                previewView.surfaceTexture?.setDefaultBufferSize(targetSize.width, targetSize.height)
+            // Always pick a landscape size natively supported by BOTH Camera2 preview and MediaCodec/MediaRecorder
+            val previewSizes = map?.getOutputSizes(SurfaceTexture::class.java)
+            val codecSizes = map?.getOutputSizes(MediaRecorder::class.java)
+            val targetSize = pickCompatibleSize(previewSizes, codecSizes)
+            streamWidth = targetSize.width
+            streamHeight = targetSize.height
+
+            Log.i(TAG, "Opening camera $cameraId (${streamWidth}x${streamHeight}, sensorOrient=$sensorOrientation)")
+            onStateMessage("正在启动摄像头 ${streamWidth}×${streamHeight}...", false)
+
+            // Setup hardware H.264 encoder with the exact supported camera size (landscape)
+            try {
+                setupEncoder(streamWidth, streamHeight)
+            } catch (e: Exception) {
+                Log.e(TAG, "Encoder setup failed, continuing preview only", e)
+                onStateMessage("编码器初始化失败: ${e.message}", true)
+                encoder = null
+                encoderSurface = null
+            }
+
+            if (previewView.isAvailable && previewView.surfaceTexture != null) {
+                previewView.surfaceTexture!!.setDefaultBufferSize(streamWidth, streamHeight)
                 previewSurface = Surface(previewView.surfaceTexture)
+                updatePreviewTransform()
+            } else {
+                onStateMessage("等待预览窗口就绪...", false)
             }
 
             manager.openCamera(cameraId, object : CameraDevice.StateCallback() {
                 override fun onOpened(camera: CameraDevice) {
+                    if (!running.get()) {
+                        camera.close()
+                        return
+                    }
                     cameraDevice = camera
-                    createCaptureSession(camera, targetSize)
+                    createCaptureSession(camera, withEncoder = (encoderSurface != null))
                 }
 
                 override fun onDisconnected(camera: CameraDevice) {
                     camera.close()
                     cameraDevice = null
+                    onStateMessage("摄像头已断开", true)
                 }
 
                 override fun onError(camera: CameraDevice, error: Int) {
                     Log.e(TAG, "Camera error: $error")
                     camera.close()
                     cameraDevice = null
+                    onStateMessage("摄像头打开失败 (错误码 $error)", true)
                 }
             }, bgHandler)
         } catch (e: Exception) {
             Log.e(TAG, "openPipeline error", e)
+            onStateMessage("启动摄像头异常: ${e.message}", true)
         }
     }
 
@@ -131,7 +206,7 @@ class CameraStreamer(
             setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, I_FRAME_INTERVAL)
             setInteger(
                 MediaFormat.KEY_BITRATE_MODE,
-                MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR
+                MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR
             )
         }
 
@@ -170,7 +245,6 @@ class CameraStreamer(
                         if (isConfig) {
                             csdConfig = chunk
                         } else if (isKey && csdConfig != null) {
-                            // Prepend SPS/PPS before every IDR frame so late joiners decode immediately
                             val combined = ByteArray(csdConfig!!.size + chunk.size)
                             System.arraycopy(csdConfig!!, 0, combined, 0, csdConfig!!.size)
                             System.arraycopy(chunk, 0, combined, csdConfig!!.size, chunk.size)
@@ -190,38 +264,62 @@ class CameraStreamer(
         }
     }
 
-    private fun createCaptureSession(camera: CameraDevice, size: Size) {
+    private fun createCaptureSession(camera: CameraDevice, withEncoder: Boolean) {
         val targets = mutableListOf<Surface>()
-        encoderSurface?.let { targets.add(it) }
         previewSurface?.let { if (it.isValid) targets.add(it) }
-        if (targets.isEmpty()) return
+        if (withEncoder) {
+            encoderSurface?.let { if (it.isValid) targets.add(it) }
+        }
+        if (targets.isEmpty()) {
+            onStateMessage("没有可用的预览输出表面", true)
+            return
+        }
 
+        val template = if (withEncoder) CameraDevice.TEMPLATE_RECORD else CameraDevice.TEMPLATE_PREVIEW
         @Suppress("DEPRECATION")
         camera.createCaptureSession(targets, object : CameraCaptureSession.StateCallback() {
             override fun onConfigured(session: CameraCaptureSession) {
-                if (cameraDevice == null) return
+                if (cameraDevice == null || !running.get()) return
                 captureSession = session
                 try {
-                    val req = camera.createCaptureRequest(CameraDevice.TEMPLATE_RECORD).apply {
+                    val req = camera.createCaptureRequest(template).apply {
                         targets.forEach { addTarget(it) }
                         set(CaptureRequest.CONTROL_MODE, CaptureRequest.CONTROL_MODE_AUTO)
                         set(
                             CaptureRequest.CONTROL_AF_MODE,
                             CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_VIDEO
                         )
-                        set(
-                            CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE,
-                            Range(FPS, FPS)
-                        )
+                        // Let camera pick safe 30fps range if strict (30,30) fails on some devices
+                        val chars = (context.getSystemService(Context.CAMERA_SERVICE) as CameraManager)
+                            .getCameraCharacteristics(camera.id)
+                        val ranges = chars.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES)
+                        val fpsRange = ranges?.firstOrNull { it.lower == FPS && it.upper == FPS }
+                            ?: ranges?.firstOrNull { it.upper == FPS }
+                        if (fpsRange != null) {
+                            set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, fpsRange)
+                        }
                     }
                     session.setRepeatingRequest(req.build(), null, bgHandler)
+                    updatePreviewTransform()
+                    onStateMessage(
+                        if (withEncoder) "摄像头就绪 (${streamWidth}×${streamHeight})" else "仅预览模式 (编码器降级)",
+                        !withEncoder
+                    )
                 } catch (e: Exception) {
                     Log.e(TAG, "setRepeatingRequest failed", e)
+                    onStateMessage("摄像头出流失败: ${e.message}", true)
                 }
             }
 
             override fun onConfigureFailed(session: CameraCaptureSession) {
-                Log.e(TAG, "CaptureSession configure failed")
+                Log.e(TAG, "CaptureSession configure failed (withEncoder=$withEncoder)")
+                if (withEncoder && previewSurface != null) {
+                    // Fallback to preview-only so the user still sees image and we know encoder surface failed
+                    onStateMessage("录像会话配置失败，降级为预览模式", true)
+                    createCaptureSession(camera, withEncoder = false)
+                } else {
+                    onStateMessage("摄像头会话配置失败", true)
+                }
             }
         }, bgHandler)
     }
@@ -239,11 +337,26 @@ class CameraStreamer(
         return manager.cameraIdList.firstOrNull()
     }
 
-    private fun pickBestSize(sizes: Array<Size>?, wantW: Int, wantH: Int): Size {
-        if (sizes.isNullOrEmpty()) return Size(wantW, wantH)
-        return sizes.firstOrNull { it.width == wantW && it.height == wantH }
-            ?: sizes.minByOrNull { kotlin.math.abs(it.width - wantW) + kotlin.math.abs(it.height - wantH) }
-            ?: Size(wantW, wantH)
+    private fun pickCompatibleSize(previewSizes: Array<Size>?, codecSizes: Array<Size>?): Size {
+        val candidates = listOf(Size(1920, 1080), Size(1280, 720), Size(640, 480))
+        if (!previewSizes.isNullOrEmpty() && !codecSizes.isNullOrEmpty()) {
+            val pSet = previewSizes.toSet()
+            val cSet = codecSizes.toSet()
+            for (want in candidates) {
+                if (pSet.contains(want) && cSet.contains(want)) return want
+            }
+            val common = pSet.intersect(cSet)
+            if (common.isNotEmpty()) {
+                return common.minByOrNull { kotlin.math.abs(it.width - 1920) + kotlin.math.abs(it.height - 1080) }!!
+            }
+        }
+        if (!previewSizes.isNullOrEmpty()) {
+            for (want in candidates) {
+                if (previewSizes.contains(want)) return want
+            }
+            return previewSizes.minByOrNull { kotlin.math.abs(it.width - 1920) + kotlin.math.abs(it.height - 1080) }!!
+        }
+        return Size(1280, 720)
     }
 
     private fun closePipeline() {
