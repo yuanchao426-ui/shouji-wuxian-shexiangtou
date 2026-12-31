@@ -23,7 +23,9 @@ public partial class MainWindow : Window
     private WriteableBitmap? _previewBitmap;
 
     private int _rotationDeg;
+    private int _sensorOrientation = 90;
     private bool _mirrorHorizontal;
+    private bool _isPortraitMode = true;
     private int _frameCount;
     private DateTime _lastFpsTime = DateTime.UtcNow;
     private int _currentFps;
@@ -107,6 +109,14 @@ public partial class MainWindow : Window
             try
             {
                 using var doc = JsonDocument.Parse(json);
+                if (doc.RootElement.TryGetProperty("sensorOrientation", out var so))
+                {
+                    _sensorOrientation = so.GetInt32() % 360;
+                }
+                if (doc.RootElement.TryGetProperty("portrait", out var p))
+                {
+                    _isPortraitMode = p.GetBoolean();
+                }
                 if (doc.RootElement.TryGetProperty("rotation", out var r))
                 {
                     _rotationDeg = r.GetInt32() % 360;
@@ -134,7 +144,10 @@ public partial class MainWindow : Window
             if (!_decoder.Decode(h264, h264.Length, timestampUs, _decodedBgra, out int w, out int h))
                 return;
 
-            FrameTransform.Apply(_decodedBgra, w, h, _rotationDeg, _mirrorHorizontal,
+            // Camera2 streams upright-landscape sensor buffers; auto-rotate using sensorOrientation when in portrait mode
+            int autoRot = isPortrait ? _sensorOrientation : 0;
+            int totalRot = (autoRot + _rotationDeg) % 360;
+            FrameTransform.Apply(_decodedBgra, w, h, totalRot, _mirrorHorizontal,
                 ref _transformedBgra, out outW, out outH);
 
             _shmem.WriteFrame(_transformedBgra, outW, outH, timestampUs);
