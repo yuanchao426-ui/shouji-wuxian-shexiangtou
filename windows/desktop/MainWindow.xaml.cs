@@ -4,6 +4,7 @@ using System.Linq;
 using System.Net;
 using System.Net.Sockets;
 using System.Text.Json;
+using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -20,6 +21,10 @@ public partial class MainWindow : Window
 
     private readonly byte[] _decodedBgra = new byte[1920 * 1088 * 4];
     private byte[] _transformedBgra = new byte[1920 * 1088 * 4];
+    private readonly byte[] _previewCopy = new byte[1920 * 1088 * 4];
+    private int _uiFramePending;
+    private int _previewW;
+    private int _previewH;
     private WriteableBitmap? _previewBitmap;
 
     private int _rotationDeg;
@@ -162,16 +167,34 @@ public partial class MainWindow : Window
             _lastFpsTime = now;
         }
 
-        Dispatcher.BeginInvoke(() =>
+        // Drop stale UI preview updates when UI thread is busy so virtual cam stays real-time
+        if (Interlocked.CompareExchange(ref _uiFramePending, 1, 0) == 0)
         {
-            if (_previewBitmap == null || _previewBitmap.PixelWidth != outW || _previewBitmap.PixelHeight != outH)
+            int copyBytes = outW * outH * 4;
+            Buffer.BlockCopy(_transformedBgra, 0, _previewCopy, 0, copyBytes);
+            _previewW = outW;
+            _previewH = outH;
+
+            Dispatcher.BeginInvoke(() =>
             {
-                _previewBitmap = new WriteableBitmap(outW, outH, 96, 96, PixelFormats.Bgra32, null);
-                PreviewImage.Source = _previewBitmap;
-            }
-            _previewBitmap.WritePixels(new Int32Rect(0, 0, outW, outH), _transformedBgra, outW * 4, 0);
-            TvStats.Text = $"FPS: {_currentFps} · 分辨率: {outW}×{outH} · 端口: {Protocol.DefaultTcpPort}";
-        });
+                try
+                {
+                    int pw = _previewW;
+                    int ph = _previewH;
+                    if (_previewBitmap == null || _previewBitmap.PixelWidth != pw || _previewBitmap.PixelHeight != ph)
+                    {
+                        _previewBitmap = new WriteableBitmap(pw, ph, 96, 96, PixelFormats.Bgra32, null);
+                        PreviewImage.Source = _previewBitmap;
+                    }
+                    _previewBitmap.WritePixels(new Int32Rect(0, 0, pw, ph), _previewCopy, pw * 4, 0);
+                    TvStats.Text = $"FPS: {_currentFps} · 分辨率: {pw}×{ph} · 端口: {Protocol.DefaultTcpPort}";
+                }
+                finally
+                {
+                    Interlocked.Exchange(ref _uiFramePending, 0);
+                }
+            });
+        }
     }
 
     private void UpdateVcamStatus()
