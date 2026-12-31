@@ -7,10 +7,10 @@ namespace WiCam.Desktop;
 
 public sealed class SharedMemWriter : IDisposable
 {
-    private const string MapName = @"Local\WiCam_Video_SharedMem_v1";
+    private const string MapName = @"Local\WiCam_Video_SharedMem_v2";
     private const uint Magic = 0x5749434D; // "WICM"
-    private const uint Version = 1;
-    private const int MaxFrameBytes = 1920 * 1080 * 4;
+    private const uint Version = 2;
+    private const int MaxFrameBytes = 2048 * 2048 * 4;
     private const int HeaderSize = 40;
     private const long TotalSize = HeaderSize + MaxFrameBytes;
 
